@@ -848,15 +848,16 @@ setInterval(() => { if (!busy) tick(); }, 1400);
 </script>
 
 <div class="card c12" id="allcode" style="margin-top:14px">
-  <h2>โค้ดเว็บรวมทุกอย่าง <span class="tag">มีปก JSICK + ระบบป้องกันเว็บ</span></h2>
-  <div class="small">หน้าเว็บทำงานจริงเมื่อรันผ่าน <code>run_web_all.py</code> — กดปุ่มด้านล่างเพื่อดาวน์โหลดโค้ดแต่ละไฟล์</div>
+  <h2>โค้ดเว็บรวมทุกอย่าง <span class="tag">ไฟล์เดียวจบ · ปก JSICK · ระบบป้องกัน</span></h2>
+  <div class="small">ในไฟล์ HTML นี้มีทั้งหน้าเว็บและโค้ดทุกไฟล์ฝังอยู่ — กดปุ่มเพื่อดาวน์โหลดไฟล์ที่ต้องการ</div>
   <div class="row" style="margin-top:10px"><button class="ghost" onclick="dlSrc('app.js')">app.js</button>
 <button class="ghost" onclick="dlSrc('strike.js')">strike.js</button>
 <button class="ghost" onclick="dlSrc('ui.html')">ui.html</button>
 <button class="ghost" onclick="dlSrc('strike-cli.js')">strike-cli.js</button>
 <button class="ghost" onclick="dlSrc('settings.json')">settings.json</button>
-<button class="ghost" onclick="dlSrc('package.json')">package.json</button></div>
-  <div class="small" style="margin-top:8px;color:var(--mut)">ระบบป้องกัน: กุญแจต่อ session · whitelist API · Host/Origin · จำกัดความเร็ว · CSP · กัน path traversal · ทดสอบได้จากการ์ด "ระบบป้องกันเว็บ"</div>
+<button class="ghost" onclick="dlSrc('package.json')">package.json</button>
+<button class="ghost" onclick="dlSrc('run_web_all.py')">run_web_all.py</button></div>
+  <div class="small" style="margin-top:8px;color:var(--mut)">รันจริง: <code>python JSICK_ALL_IN_ONE.py</code> หรือ <code>python run_web_all.py</code> แล้วเปิด http://127.0.0.1:8788</div>
 </div>
 <script>
 function dlSrc(name){
@@ -3347,6 +3348,260 @@ function buildSpec() {
     "tweetnacl": "^1.0.3"
   }
 }
+</script>
+<script type="text/plain" id="src-run_web_all-py">#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+JSICK — RUNNER / WEB HARDENING
+==============================
+1) deploy โค้ด backend (app.js/strike.js/…) ลงโฟลเดอร์ portable
+2) สร้างกุญแจเข้าถึงต่อ session (random) แล้วฝังลงหน้าเว็บ + ส่งให้ backend
+3) สตาร์ท backend จริง
+4) เปิดเว็บหน้าเดียวที่ http://127.0.0.1:8788 พร้อมระบบป้องกัน:
+   - whitelist เส้นทาง /api เท่านั้น
+   - บังคับกุญแจ X-JSICK-KEY ทุกคำขอ /api
+   - ตรวจ Host / Origin / Sec-Fetch-Site
+   - จำกัดความเร็วต่อ IP + ขนาด body
+   - security headers (CSP, X-Frame-Options, nosniff,Referrer-Policy ฯลฯ)
+   - กัน path traversal / script injection
+"""
+import os, re, sys, json, time, socket, secrets, hmac, pathlib, subprocess, urllib.request, urllib.error
+from urllib.parse import urlsplit, unquote
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = pathlib.Path(__file__).resolve().parent
+HTML_FILE = HERE / 'vlgo_strike_web_all.html'
+BACKEND_START = 8790
+WEB_PORT = 8788
+MAX_BODY = 512 * 1024
+KEY = secrets.token_urlsafe(18)
+
+def local_ip():
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(('8.8.8.8', 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except Exception:
+        return '192.168.1.11'
+
+IP = local_ip()
+LAN = f'http://{IP}:{WEB_PORT}'
+ALLOWED_API = {
+    '/api/state', '/api/selftest', '/api/audiotest', '/api/diag', '/api/login', '/api/scan',
+    '/api/sounds', '/api/cookies', '/api/cache', '/api/openfolder', '/api/probe', '/api/track',
+    '/api/strike', '/api/follow', '/api/stop', '/api/stopPlay', '/api/audio', '/api/leave', '/api/action',
+}
+ALLOWED_HOSTS = {'localhost', '127.0.0.1', '::1', IP.lower()}
+ALLOWED_ORIGINS = {
+    f'http://127.0.0.1:{WEB_PORT}', f'http://localhost:{WEB_PORT}', LAN,
+    f'http://127.0.0.1:{BACKEND_START}', f'http://localhost:{BACKEND_START}', f'http://{IP}:{BACKEND_START}',
+}
+SUSPICIOUS = re.compile(r'(\.\.|%2e%2e|%00|<script|union\s+select|;--|\bDROP\s+TABLE\b|\\x00)', re.I)
+
+SEC_HEADERS = {
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; media-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    'X-Frame-Options': 'DENY',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'geolocation=(), microphone=(), camera=(), payment=(), usb=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'X-Permitted-Cross-Domain-Policies': 'none',
+    'Cache-Control': 'no-store',
+    'X-JSICK-PROTECTED': 'on',
+    'X-JSICK-KEY-ID': KEY[:6],
+}
+
+# ── โหลด/deploy โค้ด ────────────────────────────────────────────────────────
+try:
+    from vlgo_strike_all import deploy, NODE_MODULES, DEFAULT_TARGET
+except Exception as e:
+    print('IMPORT_FAIL: ต้องมี vlgo_strike_all.py อยู่โฟลเดอร์เดียวกัน:', e)
+    sys.exit(1)
+
+if not HTML_FILE.exists():
+    print('HTML_MISSING:', HTML_FILE)
+    sys.exit(1)
+
+target = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(DEFAULT_TARGET)
+target = deploy(target)
+# ใช้โค้ดล่าสุดในโฟลเดอร์นี้ทับของที่ฝังใน all-in-one py (เผื่อแก้แล้วยังไม่รัน generator)
+for name in ('app.js', 'strike.js', 'ui.html', 'settings.json', 'strike-cli.js', 'package.json'):
+    src = HERE / name
+    if src.exists():
+        (target / name).write_text(src.read_text(encoding='utf-8'), encoding='utf-8')
+
+node = target / 'bin' / ('node.exe' if os.name == 'nt' else 'node')
+if not node.exists():
+    print('NO_NODE:', node)
+    sys.exit(1)
+
+env = os.environ.copy()
+env['NO_OPEN'] = '1'
+env['NODE_PATH'] = NODE_MODULES
+env['JSICK_KEY'] = KEY
+print('BACKEND_START', node, flush=True)
+subprocess.Popen([str(node), 'app.js'], cwd=str(target), env=env,
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+# ── หา backend port ────────────────────────────────────────────────────────
+backend_port = None
+for _ in range(60):
+    for p in range(BACKEND_START, BACKEND_START + 8):
+        try:
+            req = urllib.request.Request(f'http://127.0.0.1:{p}/api/state', method='GET')
+            req.add_header('X-JSICK-KEY', KEY)
+            req.add_header('Origin', f'http://127.0.0.1:{p}')
+            with urllib.request.urlopen(req, timeout=1) as r:
+                if r.status == 200:
+                    backend_port = p
+                    break
+        except Exception:
+            pass
+    if backend_port:
+        break
+    time.sleep(0.25)
+if not backend_port:
+    print('BACKEND_FAIL: หา /api/state ไม่เจอ')
+    sys.exit(1)
+print('BACKEND_READY port', backend_port, flush=True)
+
+# ── เตรียม HTML ─────────────────────────────────────────────────────────────
+html = HTML_FILE.read_text(encoding='utf-8')
+html = html.replace('http://192.168.1.11:8790', LAN).replace('http://127.0.0.1:8790', f'http://127.0.0.1:{WEB_PORT}')
+html = html.replace('__KEY__', KEY)
+try:
+    qr = subprocess.check_output([
+        'node', '-e',
+        "const QR=require('qrcode');QR.toDataURL('" + LAN + "',{margin:1,width:200}).then(u=>process.stdout.write(u))"
+    ], cwd=str(pathlib.Path(HERE) / '..' / '2026-12-13-18-07-36' / 'voice_strike'), text=True)
+    html = re.sub(r'(<img[^>]+id="qr"[^>]+src=")[^"]*(")', lambda m: m.group(1) + qr + m.group(2), html, count=1)
+except Exception as e:
+    print('QR_SKIP', e, flush=True)
+HTML = html.encode('utf-8')
+
+HITS = {}
+def rate_ok(ip):
+    now = time.time()
+    r = HITS.get(ip)
+    if not r or now - r['t'] > 60:
+        r = {'t': now, 'n': 0}
+        HITS[ip] = r
+    r['n'] += 1
+    return r['n'] <= 240
+
+def clean_path(raw):
+    try:
+        p = urlsplit(raw).path
+        return unquote(p)
+    except Exception:
+        return raw
+
+# ── HTTP server ─────────────────────────────────────────────────────────────
+class Handler(BaseHTTPRequestHandler):
+    server_version = 'JSICK/1.0'
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, data, content_type='application/json; charset=utf-8', extra=None):
+        if isinstance(data, (dict, list)):
+            data = json.dumps(data, ensure_ascii=False).encode('utf-8')
+        elif isinstance(data, str):
+            data = data.encode('utf-8')
+        self.send_response(code)
+        for k, v in SEC_HEADERS.items():
+            self.send_header(k, v)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(data)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _deny(self, code, msg):
+        self._send(code, {'ok': False, 'error': msg})
+
+    def guard(self, method):
+        p = clean_path(self.path)
+        host = String = str(self.headers.get('Host', '')).split(':')[0].replace('[', '').replace(']', '').lower()
+        if host not in ALLOWED_HOSTS:
+            self._deny(403, 'Host ไม่ได้รับอนุญาต'); return None
+        if method not in ('GET', 'POST'):
+            self._deny(405, 'วิธีขอไม่ได้รับอนุญาต'); return None
+        if SUSPICIOUS.search(p):
+            self._send(404, 'ไม่พบหน้านี้', 'text/plain; charset=utf-8'); return None
+        ip = str(self.headers.get('X-Forwarded-For', '')).split(',')[0].strip() or self.client_address[0]
+        if not rate_ok(ip):
+            self._deny(429, 'ยิงเร็วเกินไป — กรุณารอสักครู่'); return None
+        if p.startswith('/api/'):
+            if p not in ALLOWED_API:
+                self._send(404, 'ไม่พบหน้านี้', 'text/plain; charset=utf-8'); return None
+            given = str(self.headers.get('X-JSICK-KEY', ''))
+            if not hmac.compare_digest(given, KEY):
+                self._deny(403, 'กุญแจเข้าถึงไม่ถูกต้อง'); return None
+            origin = str(self.headers.get('Origin', ''))
+            if origin not in ALLOWED_ORIGINS:
+                self._deny(403, 'ต้นทางไม่ได้รับอนุญาต'); return None
+            sf = str(self.headers.get('Sec-Fetch-Site', ''))
+            if sf and sf not in ('same-origin', 'none'):
+                self._deny(403, 'ปฏิเสธคำขอข้ามเว็บ'); return None
+        return p
+
+    def do_GET(self):
+        p = self.guard('GET')
+        if p is None: return
+        if p.startswith('/api/'):
+            self.proxy('GET', b''); return
+        if p in ('/', '/index.html', '/vlgo_strike_web_all.html'):
+            self._send(200, HTML, 'text/html; charset=utf-8'); return
+        self._send(404, 'ไม่พบหน้านี้', 'text/plain; charset=utf-8')
+
+    def do_POST(self):
+        p = self.guard('POST')
+        if p is None: return
+        n = int(self.headers.get('Content-Length') or 0)
+        if n > MAX_BODY:
+            self._deny(413, 'ข้อมูลใหญ่เกิน'); return
+        body = self.rfile.read(n) if n else b''
+        if SUSPICIOUS.search(body.decode('utf-8', 'ignore')):
+            self._deny(403, 'ตรวจพบรูปแบบต้องห้าม'); return
+        if p.startswith('/api/'):
+            self.proxy('POST', body); return
+        self._send(404, 'ไม่พบหน้านี้', 'text/plain; charset=utf-8')
+
+
+    def _blocked_method(self, method):
+        if self.guard(method) is None: return
+        self._deny(405, 'วิธีขอไม่ได้รับอนุญาต')
+    def do_DELETE(self): self._blocked_method('DELETE')
+    def do_PUT(self): self._blocked_method('PUT')
+    def do_PATCH(self): self._blocked_method('PATCH')
+    def do_OPTIONS(self): self._blocked_method('OPTIONS')
+    def do_HEAD(self): self._blocked_method('HEAD')
+
+    def proxy(self, method, body):
+        url = f'http://127.0.0.1:{backend_port}{self.path}'
+        req = urllib.request.Request(url, data=body if method == 'POST' else None, method=method)
+        req.add_header('X-JSICK-KEY', KEY)
+        req.add_header('Origin', f'http://127.0.0.1:{backend_port}')
+        req.add_header('X-Forwarded-For', self.client_address[0])
+        if body:
+            req.add_header('Content-Type', self.headers.get('Content-Type', 'application/json'))
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read()
+                self._send(r.status, data, r.headers.get('Content-Type', 'application/json; charset=utf-8'))
+        except urllib.error.HTTPError as e:
+            self._send(e.code, e.read(), e.headers.get('Content-Type', 'application/json; charset=utf-8'))
+        except Exception as e:
+            self._send(502, {'ok': False, 'error': str(e)})
+
+print('WEB_READY http://127.0.0.1:%d' % WEB_PORT, flush=True)
+print('LAN      %s' % LAN, flush=True)
+print('SECURITY ON — key', KEY[:6] + '...', flush=True)
+ThreadingHTTPServer(('0.0.0.0', WEB_PORT), Handler).serve_forever()
 </script>
 </body>
 </html>
