@@ -701,9 +701,15 @@ async function selectGuild(g){
     id: g.id, name: g.name,
     members: gd.data ? (gd.data.approximate_member_count || 0) : 0
   };
-  S.channels = Array.isArray(ch.data) ? ch.data : [];
+  let channels = Array.isArray(ch.data) ? ch.data : [];
+  if(!channels.length){
+    const retry = await api('GET', `/guilds/${g.id}/channels`);
+    if(Array.isArray(retry.data)) channels = retry.data;
+  }
+  S.channels = channels;
   S.roles = Array.isArray(ro.data) ? ro.data : [];
   log('ok', `เลือกเป้าหมายแล้ว: ${g.name} — ${S.channels.length} ช่อง, ${S.roles.length} บทบาท`);
+  if(!channels.length) log('warn', 'โหลดรายชื่อช่องไม่ขึ้น — กดสแปมแล้วระบบจะสร้างช่องให้เองอัตโนมัติ');
   renderGuilds();
   refreshStatus();
   setBusy(false);
@@ -781,6 +787,8 @@ async function actCreate(){
   log(S.stop ? 'warn' : 'ok',
       S.stop ? `หยุดแล้ว — ${created}/${count} ใน ${sec}s`
              : `เสร็จ — ${created}/${count} ช่อง ใน ${sec}s`);
+  const ch = await api('GET', `/guilds/${S.guild.id}/channels`);
+  if(Array.isArray(ch.data)){ S.channels = ch.data; refreshStatus(); }
   setBusy(false);
 }
 
@@ -812,7 +820,23 @@ async function spamChannels(targets, messages, count, turbo){
 }
 
 async function actSpam(){
-  if(!S.channels.length){ log('err','ไม่มีช่องในเซิร์ฟเวอร์นี้'); return; }
+  if(!S.guild){ log('err','ยังไม่ได้เลือกเซิร์ฟเวอร์ — กดการ์ดเซิร์ฟเวอร์ก่อน'); return; }
+  // ไม่มีช่อง → สร้างให้เองอัตโนมัติ (กันกรณีเซิร์ฟเปล่า / โหลดช่องไม่ขึ้น)
+  if(!S.channels.length){
+    const refresh = await api('GET', `/guilds/${S.guild.id}/channels`);
+    if(Array.isArray(refresh.data) && refresh.data.length) S.channels = refresh.data;
+  }
+  if(!S.channels.length){
+    log('warn','ไม่มีช่องในเซิร์ฟเวอร์ — กำลังสร้างช่องใหม่ให้...');
+    const made = await api('POST', `/guilds/${S.guild.id}/channels`, {name:'spam-room', type:0});
+    if(!made.ok){
+      log('err', `สร้างช่องไม่สำเร็จ (HTTP ${made.status}) — ต้องการสิทธิ์ Manage Channels`);
+      return;
+    }
+    S.channels = [made.data];
+    log('ok', `สร้างช่อง #${made.data.name} แล้ว`);
+    refreshStatus();
+  }
   const v = await openModal({
     title: 'สแปมข้อความ', sub: 'ส่งข้อความไปช่องเดียว หรือทุกช่องข้อความ',
     fields: [
