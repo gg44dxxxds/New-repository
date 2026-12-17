@@ -221,6 +221,36 @@
   .modal .note{font-size:12px; color:var(--yellow); margin-top:12px; line-height:1.5}
   .modal .note.danger{color:var(--red-2)}
 
+  /* ── bot profile */
+  .pf-banner{
+    height:74px; width:100%;
+    background:linear-gradient(90deg, rgba(255,45,85,.35), rgba(200,107,255,.22), rgba(53,208,255,.18));
+    background-size:cover; background-position:center;
+  }
+  .profile{display:flex; align-items:center; gap:16px; flex-wrap:wrap}
+  .pf-ava-wrap{position:relative; flex:none}
+  .pf-ava{
+    width:88px; height:88px; border-radius:50%; object-fit:cover; display:block;
+    border:2px solid rgba(255,255,255,.18); background:#140e18;
+    box-shadow:0 10px 30px -12px rgba(0,0,0,.9);
+  }
+  .pf-dot{
+    position:absolute; right:2px; bottom:4px; width:18px; height:18px; border-radius:50%;
+    background:#5a5265; border:3px solid #0e0b14;
+  }
+  .pf-dot.on{background:var(--green); box-shadow:0 0 10px var(--green)}
+  .pf-info{flex:1; min-width:180px}
+  .pf-name{font-size:19px; font-weight:800; letter-spacing:.01em; line-height:1.3}
+  .pf-sub{font-size:12.5px; color:var(--dim); margin-top:2px; font-family:var(--mono)}
+  .pf-meta{display:flex; gap:8px; flex-wrap:wrap; margin-top:9px}
+  .pf-chip{
+    font-family:var(--mono); font-size:11px; padding:4px 10px; border-radius:999px;
+    border:1px solid var(--line); background:rgba(255,255,255,.04); color:var(--dim);
+  }
+  .pf-chip.bot{color:var(--cyan); border-color:rgba(53,208,255,.4); background:rgba(53,208,255,.08)}
+  .pf-chip.user{color:var(--yellow); border-color:rgba(255,201,60,.4); background:rgba(255,201,60,.08)}
+  #pfLink{text-decoration:none; display:inline-flex; align-items:center}
+
   footer{margin-top:26px; text-align:center; font-size:11.5px; color:#4d4559; letter-spacing:.06em}
 </style>
 </head>
@@ -230,10 +260,8 @@
   <div id="warnBar" style="display:none; margin-bottom:14px; padding:12px 16px; border-radius:12px;
        border:1px solid rgba(255,201,60,.45); background:rgba(255,201,60,.08); color:#ffd76a;
        font-size:12.5px; line-height:1.55">
-    <b>โหมดจำกัด:</b> หน้านี้เปิดตรงๆ ไม่ผ่านเซิร์ฟเวอร์ — Discord บล็อกการเรียก API จากเบราว์เซอร์ (40333)
-    ทำให้ดูช่อง/บทบาทไม่ได้<br>
-    วิธีใช้ครบ: รัน <b>SuperDestroyer-Web.exe</b> (หรือ <b>python server.py</b>) แล้วเปิด
-    <b>http://127.0.0.1:8787</b>
+    <b>ยังไม่มี Proxy:</b> Discord บล็อกคำขอจากเบราว์เซอร์โดยตรง (40333) — ดูช่อง/บทบาทไม่ได้<br>
+    วิธีใช้: deploy <b>worker.js</b> ฟรีบน Cloudflare Workers แล้ววาง URL ที่ได้ลงช่อง <b>Proxy URL</b> ด้านบน → กด <b>บันทึก Proxy</b>
   </div>
 
   <header>
@@ -275,6 +303,39 @@
       </div>
       <button class="btn btn-primary" id="btnConnect">เชื่อมต่อ</button>
       <button class="btn btn-ghost" id="btnUserToken" title="สลับไปใช้โทเคนผู้ใช้">โทเคนผู้ใช้</button>
+    </div>
+    <div class="connect" style="margin:12px 0 0; padding-top:12px; border-top:1px solid var(--line)">
+      <div class="grow">
+        <input type="text" id="proxyInput" placeholder="Proxy URL (ไม่บังคับ) เช่น https://xxx.workers.dev/?u=" autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn btn-ghost" id="btnSaveProxy" style="padding:12px 14px">บันทึก Proxy</button>
+    </div>
+    <div id="proxyHint" style="font-size:11.5px; color:var(--dim); margin-top:8px; line-height:1.5">
+      Discord บล็อกคำขอจากเบราว์เซอร์ (40333) — ใส่ Proxy URL จาก Cloudflare Worker (ฟรี) เพื่อใช้ได้ทุกคำสั่ง
+    </div>
+  </div>
+
+  <!-- profile -->
+  <div class="card" id="profileCard" style="margin-bottom:18px; padding:0; overflow:hidden">
+    <div class="pf-banner" id="pfBanner"></div>
+    <div style="padding:16px 18px 18px">
+      <h2 style="margin-bottom:12px">โปรไฟล์บอท</h2>
+      <div class="profile">
+        <div class="pf-ava-wrap">
+          <img id="pfAva" class="pf-ava" alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Crect width='96' height='96' fill='%231b1318'/%3E%3C/svg%3E">
+          <span class="pf-dot" id="pfDot"></span>
+        </div>
+        <div class="pf-info">
+          <div class="pf-name" id="pfName">ยังไม่เชื่อมต่อ</div>
+          <div class="pf-sub" id="pfSub">วางโทเคนแล้วกดเชื่อมต่อเพื่อดูโปรไฟล์</div>
+          <div class="pf-meta">
+            <span class="pf-chip" id="pfId" style="display:none"></span>
+            <span class="pf-chip" id="pfType" style="display:none"></span>
+            <span class="pf-chip" id="pfCreated" style="display:none"></span>
+          </div>
+        </div>
+        <a class="btn btn-ghost" id="pfLink" target="_blank" rel="noopener" style="display:none">เปิดใน Discord</a>
+      </div>
     </div>
   </div>
 
@@ -352,8 +413,46 @@ const COVER = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1BST0
 <script>
 /* ══════════════════════════════════════════════ state */
 /* รันผ่าน server.py → ยิงผ่าน /api/v10 (เลี่ยง UA ที่ Discord บล็อก)
-   เปิดไฟล์ตรงๆ → ยิงตรงได้แค่ /users/@me เพราะ Discord บล็อกเส้นอื่น */
-const API = window.__PROXY__ ? (location.origin + '/api/v10') : 'https://discord.com/api/v10';
+   เปิดไฟล์ตรงๆ → ลองหา proxy ในเครื่องก่อน ถ้าเจอสลับให้เอง */
+const DIRECT = 'https://discord.com/api/v10';
+let API = window.__PROXY__ ? (location.origin + '/api/v10') : DIRECT;
+let USING_PROXY = !!window.__PROXY__;
+let RELAY = '';
+const LOCAL_PROXIES = ['http://127.0.0.1:8787/api/v10'];
+
+try{ RELAY = localStorage.getItem('sd_relay') || ''; }catch(e){}
+function normRelay(s){
+  s = (s || '').trim();
+  if(!s) return '';
+  if(!/\?u=/i.test(s)) s += (s.indexOf('?') >= 0 ? '&' : '?') + 'u=';
+  return s;
+}
+function buildUrl(path){
+  const target = DIRECT + path;
+  if(RELAY) return RELAY + encodeURIComponent(target);
+  return API + path;
+}
+
+async function probeProxy(){
+  if(USING_PROXY || RELAY) return true;
+  for(const base of LOCAL_PROXIES){
+    try{
+      const r = await fetch(base + '/users/@me', {headers:{Authorization:'Bot probe'}});
+      if(r.status === 401 || r.status === 200){
+        API = base; USING_PROXY = true;
+        return true;
+      }
+    }catch(e){ /* ไม่มี proxy รันอยู่ */ }
+  }
+  return false;
+}
+async function probeRelay(){
+  if(!RELAY) return false;
+  try{
+    const r = await fetch(buildUrl('/users/@me'), {headers:{Authorization:'Bot probe'}});
+    return (r.status === 401 || r.status === 200);
+  }catch(e){ return false; }
+}
 const DEFAULT_GIF = 'https://media.discordapp.net/attachments/1496492241655431198/1520050267419185152/324B6832-E2AE-4F0F-B9B3-FD3A0F8F4DC2.gif?ex=6a7921e0&is=6a77d060&hm=dbdda274c55c356bbe345720b9bf63ea7b547070bfa2f2f25f0654b0610aea88&=';
 
 const S = {
@@ -393,7 +492,7 @@ async function api(method, path, body, opts = {}){
     if(body) headers['Content-Type'] = 'application/json';
     let res;
     try{
-      res = await fetch(API + path, {
+      res = await fetch(buildUrl(path), {
         method, headers,
         body: body ? JSON.stringify(body) : undefined
       });
@@ -419,7 +518,15 @@ async function api(method, path, body, opts = {}){
       continue;
     }
     if(res.status === 403 && data && data.code === 40333){
-      log('err', 'Discord บล็อกคำขอนี้ (40333) — ต้องเปิดผ่าน SuperDestroyer-Web.exe หรือ server.py');
+      if(!USING_PROXY && !RELAY && !opts.relayTried && await probeProxy()){
+        log('ok', 'พบ proxy ในเครื่อง — สลับไปใช้ให้อัตโนมัติแล้ว');
+        return api(method, path, body, Object.assign({}, opts, {relayTried:true}));
+      }
+      if(RELAY && !opts.relayTried && await probeRelay()){
+        log('ok', 'Proxy ออนไลน์ตอบกลับ — ลองใหม่อีกครั้ง');
+        return api(method, path, body, Object.assign({}, opts, {relayTried:true}));
+      }
+      log('err', 'Discord บล็อกคำขอนี้ (40333) — ใส่ Proxy URL (Cloudflare Worker) ในช่องด้านบน');
       return {ok:false, status:403, data};
     }
     if(!res.ok){
@@ -459,6 +566,85 @@ function setBusy(b){
     el.disabled = b || !S.guild;
   });
 }
+/* ══════════════════════════════════════════════ bot profile */
+function avatarUrl(u){
+  if(!u) return '';
+  if(u.avatar){
+    const ext = u.avatar.startsWith('a_') ? 'gif' : 'png';
+    return `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.${ext}?size=128`;
+  }
+  // ไม่มีรูป → default avatar
+  let idx;
+  try{
+    idx = (u.discriminator && u.discriminator !== '0')
+      ? Number(u.discriminator) % 5
+      : Number((BigInt(u.id) >> 22n) % 6n);
+  }catch(e){ idx = 0; }
+  return `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
+}
+function snowflakeDate(id){
+  try{ return new Date(Number((BigInt(id) >> 22n) + 1420070400000n)); }
+  catch(e){ return null; }
+}
+function fmtDate(d){
+  if(!d) return '';
+  const dd = String(d.getDate()).padStart(2,'0');
+  const mm = String(d.getMonth()+1).padStart(2,'0');
+  return `${dd}/${mm}/${d.getFullYear()}`;
+}
+function renderProfile(){
+  const u = S.user;
+  const ava = $('pfAva'), dot = $('pfDot');
+  if(!u){
+    ava.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Crect width='96' height='96' fill='%231b1318'/%3E%3C/svg%3E";
+    dot.className = 'pf-dot';
+    $('pfBanner').style.backgroundImage = '';
+    $('pfName').textContent = 'ยังไม่เชื่อมต่อ';
+    $('pfSub').textContent = 'วางโทเคนแล้วกดเชื่อมต่อเพื่อดูโปรไฟล์';
+    ['pfId','pfType','pfCreated','pfLink'].forEach(i => $(i).style.display = 'none');
+    return;
+  }
+  ava.src = avatarUrl(u);
+  dot.className = 'pf-dot on';
+
+  // banner (ถ้ามี)
+  const bn = $('pfBanner');
+  if(u.banner){
+    const ext = u.banner.startsWith('a_') ? 'gif' : 'png';
+    bn.style.backgroundImage = `url("https://cdn.discordapp.com/banners/${u.id}/${u.banner}.${ext}?size=600")`;
+  }else{
+    bn.style.backgroundImage = '';
+  }
+
+  const display = u.global_name || u.username;
+  $('pfName').textContent = display;
+  $('pfSub').textContent = (u.global_name ? `@${u.username}` : u.username) +
+    (u.discriminator && u.discriminator !== '0' ? `#${u.discriminator}` : '');
+
+  const idChip = $('pfId');
+  idChip.style.display = '';
+  idChip.textContent = 'ID ' + u.id;
+
+  const typeChip = $('pfType');
+  typeChip.style.display = '';
+  typeChip.textContent = u.bot ? 'บอท' : 'ผู้ใช้';
+  typeChip.className = 'pf-chip ' + (u.bot ? 'bot' : 'user');
+
+  const created = snowflakeDate(u.id);
+  const cChip = $('pfCreated');
+  if(created){
+    cChip.style.display = '';
+    cChip.textContent = 'สร้างเมื่อ ' + fmtDate(created);
+  }else{
+    cChip.style.display = 'none';
+  }
+
+  const link = $('pfLink');
+  link.style.display = '';
+  link.href = `https://discord.com/users/${u.id}`;
+  link.textContent = 'เปิดใน Discord';
+}
+
 function refreshStatus(){
   $('stUser').textContent  = S.user ? `${S.user.username}${S.user.discriminator && S.user.discriminator !== '0' ? '#'+S.user.discriminator : ''}` : '—';
   $('stGuild').textContent = S.guild ? `${S.guild.name}` : '—';
@@ -482,6 +668,7 @@ async function connect(tokenOverride){
     return;
   }
   S.user = r.data;
+  renderProfile();
   log('ok', `เข้าสู่ระบบแล้ว: ${S.user.username} (${S.user.id}) [${S.bot ? 'บอท' : 'ผู้ใช้'}]`);
 
   const g = await api('GET', '/users/@me/guilds');
@@ -821,6 +1008,7 @@ function actDisconnect(){
   $('tokenInput').value = '';
   $('guildList').innerHTML = '<div style="color:var(--dim); font-size:12.5px; padding:8px 2px">เชื่อมต่อโทเคนก่อนเพื่อโหลดเซิร์ฟเวอร์</div>';
   setConnected(false);
+  renderProfile();
   refreshStatus();
   log('info', 'ตัดการเชื่อมต่อแล้ว');
 }
@@ -847,12 +1035,55 @@ $('btnConnect').onclick = async () => {
 };
 $('btnUserToken').onclick = () => { S.bot = false; log('info', 'โหมดผู้ใช้ — วางโทเคนผู้ใช้แล้วกด เชื่อมต่อ'); };
 $('tokenInput').addEventListener('keydown', e => { if(e.key === 'Enter') $('btnConnect').click(); });
+$('proxyInput').value = RELAY;
+$('btnSaveProxy').onclick = () => {
+  RELAY = normRelay($('proxyInput').value);
+  try{
+    if(RELAY) localStorage.setItem('sd_relay', RELAY);
+    else localStorage.removeItem('sd_relay');
+  }catch(e){}
+  if(!RELAY){
+    API = DIRECT; USING_PROXY = false;
+    $('proxyHint').style.color = '';
+    log('info', 'ลบ Proxy แล้ว — กลับไปยิงตรง');
+    return;
+  }
+  $('proxyHint').style.color = 'var(--yellow)';
+  log('info', 'กำลังทดสอบ Proxy...');
+  probeRelay().then(ok => {
+    $('proxyHint').style.color = ok ? 'var(--green)' : 'var(--red)';
+    if(ok) log('ok', 'Proxy ใช้ได้แล้ว — พร้อมใช้งานทุกคำสั่ง');
+    else log('err', 'Proxy ยังตอบไม่ถูกต้อง — ตรวจสอบ URL (ต้องเป็น Worker ที่มี ?u=)');
+  });
+};
 $('btnClear').onclick = () => { $('log').innerHTML = ''; };
 $('btnStop').onclick = () => { S.stop = true; log('warn', 'ส่งสัญญาณหยุดแล้ว'); };
 
 /* boot */
 document.querySelectorAll('img[data-cover]').forEach(function(im){ im.src = COVER; });
-if(!window.__PROXY__) $('warnBar').style.display = 'block';
+renderProfile();
+if(!window.__PROXY__){
+  $('warnBar').style.display = 'block';
+  if(RELAY){
+    $('proxyHint').style.color = 'var(--yellow)';
+    probeRelay().then(ok => {
+      $('proxyHint').style.color = ok ? 'var(--green)' : 'var(--red)';
+      if(ok){
+        $('warnBar').style.display = 'none';
+        log('ok', 'ใช้ Proxy ออนไลน์แล้ว — พร้อมใช้งานทุกคำสั่ง');
+      }else{
+        log('err', 'Proxy ที่บันทึกไว้ใช้ไม่ได้ — ตรวจสอบช่อง Proxy URL');
+      }
+    });
+  }else{
+    probeProxy().then(ok => {
+      if(ok){
+        $('warnBar').style.display = 'none';
+        log('ok', 'เชื่อมต่อ proxy ในเครื่องแล้ว (127.0.0.1:8787)');
+      }
+    });
+  }
+}
 refreshStatus();
 setBusy(false);
 log('info', 'SUPER DESTROYER เว็บอีดิชั่น พร้อมทำงาน');
